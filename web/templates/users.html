@@ -1,0 +1,361 @@
+{% extends "base.html" %}
+
+{% block title %}Users - Story Point Estimation{% endblock %}
+{% block page_title %}用戶管理{% endblock %}
+
+{% block page_actions %}
+<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createUserModal">
+    <i class="fas fa-user-plus me-2"></i>
+    建立新用戶
+</button>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">用戶列表</h5>
+            </div>
+            <div class="card-body">
+                <div id="users-list">
+                    <div class="text-center">
+                        <div class="spinner-border" role="status">
+                            <span class="visually-hidden">載入中...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create User Modal -->
+<div class="modal fade" id="createUserModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">建立新用戶</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="createUserForm">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="userEmail" class="form-label">Email</label>
+                        <input type="email" class="form-control" id="userEmail" name="email" required>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="username" class="form-label">用戶名稱</label>
+                        <input type="text" class="form-control" id="username" name="username" required>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="userPassword" class="form-label">密碼</label>
+                        <input type="password" class="form-control" id="userPassword" name="password" required minlength="6">
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="jobTitle" class="form-label">開發職稱</label>
+                        <select class="form-select" id="jobTitle" name="job_title" required>
+                            <option value="">請選擇</option>
+                            <option value="UI/UX">UI/UX</option>
+                            <option value="前端">前端</option>
+                            <option value="後端">後端</option>
+                            <option value="DevOps / Infra">DevOps / Infra</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">建立</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Edit User Modal -->
+<div class="modal fade" id="editUserModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">編輯用戶</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="editUserForm">
+                <input type="hidden" id="editUserId" name="id">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="editUserEmail" class="form-label">Email</label>
+                        <input type="email" class="form-control" id="editUserEmail" name="email" required>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="editUsername" class="form-label">用戶名稱</label>
+                        <input type="text" class="form-control" id="editUsername" name="username" required>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="editUserPassword" class="form-label">密碼 (留空表示不修改)</label>
+                        <input type="password" class="form-control" id="editUserPassword" name="password">
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="editJobTitle" class="form-label">開發職稱</label>
+                        <select class="form-select" id="editJobTitle" name="job_title" required>
+                            <option value="">請選擇</option>
+                            <option value="UI/UX">UI/UX</option>
+                            <option value="前端">前端</option>
+                            <option value="後端">後端</option>
+                            <option value="DevOps / Infra">DevOps / Infra</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">更新</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        loadUsers();
+        
+        // Create user form
+        document.getElementById('createUserForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const formData = new FormData(this);
+            const data = {
+                email: formData.get('email'),
+                username: formData.get('username'),
+                password: formData.get('password'),
+                job_title: formData.get('job_title')
+            };
+            
+            try {
+                const token = getCookie('token');
+                const response = await fetch('/api/users', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + token
+                    },
+                    body: JSON.stringify(data)
+                });
+                
+                if (response.ok) {
+                    bootstrap.Modal.getInstance(document.getElementById('createUserModal')).hide();
+                    this.reset();
+                    loadUsers();
+                    showAlert('success', '用戶建立成功！');
+                } else {
+                    const error = await response.json();
+                    showAlert('error', error.error || '建立失敗');
+                }
+            } catch (error) {
+                showAlert('error', '網路錯誤，請稍後再試');
+            }
+        });
+        
+        // Edit user form
+        document.getElementById('editUserForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const userId = document.getElementById('editUserId').value;
+            const formData = new FormData(this);
+            const data = {
+                email: formData.get('email'),
+                username: formData.get('username'),
+                password: formData.get('password'),
+                job_title: formData.get('job_title')
+            };
+            
+            try {
+                const token = getCookie('token');
+                const response = await fetch(`/api/users/${userId}`, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + token
+                    },
+                    body: JSON.stringify(data)
+                });
+                
+                if (response.ok) {
+                    bootstrap.Modal.getInstance(document.getElementById('editUserModal')).hide();
+                    loadUsers();
+                    showAlert('success', '用戶更新成功！');
+                } else {
+                    const error = await response.json();
+                    showAlert('error', error.error || '更新失敗');
+                }
+            } catch (error) {
+                showAlert('error', '網路錯誤，請稍後再試');
+            }
+        });
+    });
+    
+    async function loadUsers() {
+        try {
+            const token = getCookie('token');
+            const response = await fetch('/api/users', {
+                headers: {
+                    'Authorization': 'Bearer ' + token
+                }
+            });
+            
+            if (response.ok) {
+                const users = await response.json();
+                displayUsers(users);
+            } else {
+                showAlert('error', '載入用戶列表失敗');
+            }
+        } catch (error) {
+            console.error('Error loading users:', error);
+            showAlert('error', '網路錯誤，請稍後再試');
+        }
+    }
+    
+    function displayUsers(users) {
+        const container = document.getElementById('users-list');
+        
+        if (users.length === 0) {
+            container.innerHTML = '<p class="text-muted text-center">尚無用戶</p>';
+            return;
+        }
+        
+        const html = `
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th>狀態</th>
+                            <th>用戶名稱</th>
+                            <th>Email</th>
+                            <th>職稱</th>
+                            <th>角色</th>
+                            <th>建立時間</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${users.map(user => `
+                            <tr>
+                                <td>
+                                    <i class="fas fa-circle ${user.is_online ? 'text-success' : 'text-danger'}"></i>
+                                    ${user.is_online ? '線上' : '離線'}
+                                </td>
+                                <td>${user.username}</td>
+                                <td>${user.email}</td>
+                                <td><span class="badge bg-primary">${user.job_title}</span></td>
+                                <td><span class="badge bg-${user.role === 'admin' ? 'danger' : 'secondary'}">${user.role === 'admin' ? '管理員' : '用戶'}</span></td>
+                                <td>${new Date(user.created_at).toLocaleDateString()}</td>
+                                <td>
+                                    <button class="btn btn-sm btn-outline-primary" onclick="editUser(${user.id})">
+                                        <i class="fas fa-edit"></i>
+                                    </button>
+                                    ${user.role !== 'admin' ? `
+                                        <button class="btn btn-sm btn-outline-danger" onclick="deleteUser(${user.id})">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    ` : ''}
+                                </td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        `;
+        
+        container.innerHTML = html;
+    }
+    
+    async function editUser(userId) {
+        try {
+            const token = getCookie('token');
+            const response = await fetch(`/api/users/${userId}`, {
+                headers: {
+                    'Authorization': 'Bearer ' + token
+                }
+            });
+            
+            if (response.ok) {
+                const user = await response.json();
+                
+                document.getElementById('editUserId').value = user.id;
+                document.getElementById('editUserEmail').value = user.email;
+                document.getElementById('editUsername').value = user.username;
+                document.getElementById('editUserPassword').value = '';
+                document.getElementById('editJobTitle').value = user.job_title;
+                
+                const modal = new bootstrap.Modal(document.getElementById('editUserModal'));
+                modal.show();
+            } else {
+                showAlert('error', '載入用戶資料失敗');
+            }
+        } catch (error) {
+            console.error('Error loading user:', error);
+            showAlert('error', '網路錯誤，請稍後再試');
+        }
+    }
+    
+    async function deleteUser(userId) {
+        if (!confirm('確定要刪除這個用戶嗎？此操作無法復原。')) {
+            return;
+        }
+        
+        try {
+            const token = getCookie('token');
+            const response = await fetch(`/api/users/${userId}`, {
+                method: 'DELETE',
+                headers: {
+                    'Authorization': 'Bearer ' + token
+                }
+            });
+            
+            if (response.ok) {
+                loadUsers();
+                showAlert('success', '用戶刪除成功！');
+            } else {
+                const error = await response.json();
+                showAlert('error', error.error || '刪除失敗');
+            }
+        } catch (error) {
+            console.error('Error deleting user:', error);
+            showAlert('error', '網路錯誤，請稍後再試');
+        }
+    }
+    
+    function showAlert(type, message) {
+        const alertClass = type === 'error' ? 'alert-danger' : 'alert-success';
+        const alertHtml = `
+            <div class="alert ${alertClass} alert-dismissible fade show" role="alert">
+                ${message}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        `;
+        
+        const mainContent = document.querySelector('.main-content');
+        const existingAlert = mainContent.querySelector('.alert');
+        if (existingAlert) {
+            existingAlert.remove();
+        }
+        
+        mainContent.insertAdjacentHTML('afterbegin', alertHtml);
+        
+        setTimeout(() => {
+            const alert = mainContent.querySelector('.alert');
+            if (alert) {
+                bootstrap.Alert.getOrCreateInstance(alert).close();
+            }
+        }, 5000);
+    }
+</script>
+{% endblock %}

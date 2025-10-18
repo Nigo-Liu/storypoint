@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Story Point Estimation{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-6 col-lg-3 mb-4">
+        <div class="card bg-primary text-white">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h4 class="card-title">總用戶數</h4>
+                        <h2 id="total-users">-</h2>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="fas fa-users fa-2x"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6 col-lg-3 mb-4">
+        <div class="card bg-success text-white">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h4 class="card-title">進行中估算</h4>
+                        <h2 id="active-estimations">-</h2>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="fas fa-chart-line fa-2x"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6 col-lg-3 mb-4">
+        <div class="card bg-info text-white">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h4 class="card-title">已完成估算</h4>
+                        <h2 id="finished-estimations">-</h2>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="fas fa-check-circle fa-2x"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6 col-lg-3 mb-4">
+        <div class="card bg-warning text-white">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h4 class="card-title">線上用戶</h4>
+                        <h2 id="online-users">-</h2>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="fas fa-user-check fa-2x"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">最近的估算</h5>
+            </div>
+            <div class="card-body">
+                <div id="recent-estimations">
+                    <div class="text-center">
+                        <div class="spinner-border" role="status">
+                            <span class="visually-hidden">載入中...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">快速操作</h5>
+            </div>
+            <div class="card-body">
+                <div class="d-grid gap-2">
+                    <a href="/estimations" class="btn btn-primary">
+                        <i class="fas fa-plus me-2"></i>
+                        建立新估算
+                    </a>
+                    <a href="/users" class="btn btn-outline-primary">
+                        <i class="fas fa-user-plus me-2"></i>
+                        管理用戶
+                    </a>
+                    <a href="/estimations" class="btn btn-outline-secondary">
+                        <i class="fas fa-list me-2"></i>
+                        查看所有估算
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        loadDashboardData();
+    });
+    
+    async function loadDashboardData() {
+        try {
+            const token = getCookie('token');
+            
+            // Load users
+            const usersResponse = await fetch('/api/users', {
+                headers: {
+                    'Authorization': 'Bearer ' + token
+                }
+            });
+            const users = await usersResponse.json();
+            
+            document.getElementById('total-users').textContent = users.length;
+            document.getElementById('online-users').textContent = users.filter(u => u.is_online).length;
+            
+            // Load estimations
+            const estimationsResponse = await fetch('/api/estimations', {
+                headers: {
+                    'Authorization': 'Bearer ' + token
+                }
+            });
+            const estimations = await estimationsResponse.json();
+            
+            const activeEstimations = estimations.filter(e => e.status === 'active').length;
+            const finishedEstimations = estimations.filter(e => e.status === 'finished').length;
+            
+            document.getElementById('active-estimations').textContent = activeEstimations;
+            document.getElementById('finished-estimations').textContent = finishedEstimations;
+            
+            // Load recent estimations
+            loadRecentEstimations(estimations.slice(0, 5));
+            
+        } catch (error) {
+            console.error('Error loading dashboard data:', error);
+        }
+    }
+    
+    function loadRecentEstimations(estimations) {
+        const container = document.getElementById('recent-estimations');
+        
+        if (estimations.length === 0) {
+            container.innerHTML = '<p class="text-muted text-center">尚無估算記錄</p>';
+            return;
+        }
+        
+        const html = estimations.map(estimation => `
+            <div class="d-flex justify-content-between align-items-center border-bottom py-2">
+                <div>
+                    <h6 class="mb-1">${estimation.name}</h6>
+                    <small class="text-muted">${estimation.card_title}</small>
+                </div>
+                <div class="text-end">
+                    <span class="badge bg-${estimation.status === 'active' ? 'success' : 'secondary'}">
+                        ${estimation.status === 'active' ? '進行中' : '已完成'}
+                    </span>
+                    <br>
+                    <small class="text-muted">${new Date(estimation.created_at).toLocaleDateString()}</small>
+                </div>
+            </div>
+        `).join('');
+        
+        container.innerHTML = html;
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+
+{% block title %}Estimations - Story Point Estimation{% endblock %}
+{% block page_title %}Estimations{% endblock %}
+
+{% block page_actions %}
+<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createEstimationModal">
+    <i class="fas fa-plus me-2"></i>
+    建立新估算
+</button>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">估算列表</h5>
+            </div>
+            <div class="card-body">
+                <div id="estimations-list">
+                    <div class="text-center">
+                        <div class="spinner-border" role="status">
+                            <span class="visually-hidden">載入中...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create Estimation Modal -->
+<div class="modal fade" id="createEstimationModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">建立新估算</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="createEstimationForm">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="estimationName" class="form-label">估算名稱</label>
+                        <input type="text" class="form-control" id="estimationName" name="name" required>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="cardTitle" class="form-label">Scrum 卡片標題</label>
+                        <input type="text" class="form-control" id="cardTitle" name="card_title" required>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="category" class="form-label">開發種類</label>
+                        <select class="form-select" id="category" name="category" required>
+                            <option value="">請選擇</option>
+                            <option value="UI/UX">UI/UX</option>
+                            <option value="前端">前端</option>
+                            <option value="後端">後端</option>
+                            <option value="DevOps / Infra">DevOps / Infra</option>
+                            <option value="其他">其他</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">建立</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        loadEstimations();
+        
+        document.getElementById('createEstimationForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const formData = new FormData(this);
+            const data = {
+                name: formData.get('name'),
+                card_title: formData.get('card_title'),
+                category: formData.get('category')
+            };
+            
+            try {
+                const token = getCookie('token');
+                const response = await fetch('/api/estimations', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + token
+                    },
+                    body: JSON.stringify(data)
+                });
+                
+                if (response.ok) {
+                    bootstrap.Modal.getInstance(document.getElementById('createEstimationModal')).hide();
+                    this.reset();
+                    loadEstimations();
+                    showAlert('success', '估算建立成功！');
+                } else {
+                    const error = await response.json();
+                    showAlert('error', error.error || '建立失敗');
+                }
+            } catch (error) {
+                showAlert('error', '網路錯誤，請稍後再試');
+            }
+        });
+    });
+    
+    async function loadEstimations() {
+        try {
+            const token = getCookie('token');
+            const response = await fetch('/api/estimations', {
+                headers: {
+                    'Authorization': 'Bearer ' + token
+                }
+            });
+            
+            const estimations = await response.json();
+            displayEstimations(estimations);
+        } catch (error) {
+            console.error('Error loading estimations:', error);
+            document.getElementById('estimations-list').innerHTML = '<p class="text-danger">載入失敗</p>';
+        }
+    }
+    
+    function displayEstimations(estimations) {
+        const container = document.getElementById('estimations-list');
+        
+        if (estimations.length === 0) {
+            container.innerHTML = '<p class="text-muted text-center">尚無估算記錄</p>';
+            return;
+        }
+        
+        const html = estimations.map(estimation => `
+            <div class="card mb-3">
+                <div class="card-body">
+                    <div class="row align-items-center">
+                        <div class="col-md-8">
+                            <h5 class="card-title">${estimation.name}</h5>
+                            <p class="card-text text-muted">${estimation.card_title}</p>
+                            <div class="d-flex gap-2">
+                                <span class="badge bg-primary">${estimation.category}</span>
+                                <span class="badge bg-${estimation.status === 'active' ? 'success' : 'secondary'}">
+                                    ${estimation.status === 'active' ? '進行中' : '已完成'}
+                                </span>
+                            </div>
+                        </div>
+                        <div class="col-md-4 text-end">
+                            <div class="mb-2">
+                                <small class="text-muted">建立者: ${estimation.owner ? estimation.owner.username : 'Unknown'}</small>
+                            </div>
+                            <div class="mb-2">
+                                <small class="text-muted">建立時間: ${new Date(estimation.created_at).toLocaleDateString()}</small>
+                            </div>
+                            <div>
+                                <a href="/estimations/${estimation.id}" class="btn btn-primary btn-sm">
+                                    <i class="fas fa-eye me-1"></i>
+                                    查看詳情
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `).join('');
+        
+        container.innerHTML = html;
+    }
+    
+    function showAlert(type, message) {
+        const alertClass = type === 'error' ? 'alert-danger' : 'alert-success';
+        const alertHtml = `
+            <div class="alert ${alertClass} alert-dismissible fade show" role="alert">
+                ${message}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        `;
+        
+        // Insert at the top of the main content
+        const mainContent = document.querySelector('.main-content');
+        const existingAlert = mainContent.querySelector('.alert');
+        if (existingAlert) {
+            existingAlert.remove();
+        }
+        
+        mainContent.insertAdjacentHTML('afterbegin', alertHtml);
+        
+        // Auto dismiss after 5 seconds
+        setTimeout(() => {
+            const alert = mainContent.querySelector('.alert');
+            if (alert) {
+                bootstrap.Alert.getOrCreateInstance(alert).close();
+            }
+        }, 5000);
+    }
+</script>
+{% endblock %}

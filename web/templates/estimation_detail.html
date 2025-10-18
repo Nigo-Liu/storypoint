@@ -1,0 +1,376 @@
+{% extends "base.html" %}
+
+{% block title %}Estimation Detail - Story Point Estimation{% endblock %}
+{% block page_title %}估算詳情{% endblock %}
+
+{% block page_actions %}
+<button type="button" class="btn btn-success" id="finishEstimationBtn" style="display: none;">
+    <i class="fas fa-check me-2"></i>
+    結算結果
+</button>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0" id="estimation-title">載入中...</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-4">
+                    <h6>Scrum 卡片標題</h6>
+                    <p class="text-muted" id="card-title">-</p>
+                </div>
+                
+                <div class="mb-4">
+                    <h6>開發種類</h6>
+                    <span class="badge bg-primary" id="category">-</span>
+                </div>
+                
+                <div class="mb-4">
+                    <h6>Story Point 投票</h6>
+                    <div class="d-flex flex-wrap gap-2" id="story-point-buttons">
+                        <button class="btn btn-outline-primary story-point-btn" data-point="1">1</button>
+                        <button class="btn btn-outline-primary story-point-btn" data-point="2">2</button>
+                        <button class="btn btn-outline-primary story-point-btn" data-point="3">3</button>
+                        <button class="btn btn-outline-primary story-point-btn" data-point="5">5</button>
+                        <button class="btn btn-outline-primary story-point-btn" data-point="8">8</button>
+                        <button class="btn btn-outline-primary story-point-btn" data-point="13">13</button>
+                    </div>
+                </div>
+                
+                <div id="estimation-results" style="display: none;">
+                    <h6>投票結果</h6>
+                    <div id="results-chart" class="mb-3"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">參與用戶</h5>
+            </div>
+            <div class="card-body">
+                <div id="users-list">
+                    <div class="text-center">
+                        <div class="spinner-border" role="status">
+                            <span class="visually-hidden">載入中...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let currentEstimation = null;
+    let currentUser = null;
+    let currentVote = null;
+    
+    document.addEventListener('DOMContentLoaded', function() {
+        const estimationId = window.location.pathname.split('/').pop();
+        loadEstimationDetail(estimationId);
+        loadUsers();
+        
+        // Story point button click handlers
+        document.querySelectorAll('.story-point-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const point = parseInt(this.dataset.point);
+                vote(estimationId, point);
+            });
+        });
+        
+        // Finish estimation button
+        document.getElementById('finishEstimationBtn').addEventListener('click', function() {
+            finishEstimation(estimationId);
+        });
+    });
+    
+    async function loadEstimationDetail(estimationId) {
+        try {
+            const token = getCookie('token');
+            const response = await fetch(`/api/estimations/${estimationId}`, {
+                headers: {
+                    'Authorization': 'Bearer ' + token
+                }
+            });
+            
+            if (response.ok) {
+                currentEstimation = await response.json();
+                displayEstimationDetail();
+                
+                // Load votes
+                loadVotes(estimationId);
+            } else {
+                showAlert('error', '載入估算詳情失敗');
+            }
+        } catch (error) {
+            console.error('Error loading estimation detail:', error);
+            showAlert('error', '網路錯誤，請稍後再試');
+        }
+    }
+    
+    function displayEstimationDetail() {
+        document.getElementById('estimation-title').textContent = currentEstimation.name;
+        document.getElementById('card-title').textContent = currentEstimation.card_title;
+        document.getElementById('category').textContent = currentEstimation.category;
+        
+        // Show finish button only for owner
+        const currentUserId = getCurrentUserId();
+        if (currentEstimation.owner_id === currentUserId && currentEstimation.status === 'active') {
+            document.getElementById('finishEstimationBtn').style.display = 'block';
+        }
+        
+        // Show results if finished
+        if (currentEstimation.status === 'finished') {
+            document.getElementById('estimation-results').style.display = 'block';
+            loadEstimationResults();
+        }
+    }
+    
+    async function loadVotes(estimationId) {
+        try {
+            const token = getCookie('token');
+            const response = await fetch(`/api/estimations/${estimationId}/votes`, {
+                headers: {
+                    'Authorization': 'Bearer ' + token
+                }
+            });
+            
+            if (response.ok) {
+                const estimationWithVotes = await response.json();
+                updateVoteButtons(estimationWithVotes.votes);
+            }
+        } catch (error) {
+            console.error('Error loading votes:', error);
+        }
+    }
+    
+    function updateVoteButtons(votes) {
+        const currentUserId = getCurrentUserId();
+        currentVote = votes.find(v => v.user_id === currentUserId);
+        
+        // Reset all buttons
+        document.querySelectorAll('.story-point-btn').forEach(btn => {
+            btn.classList.remove('btn-primary', 'btn-success');
+            btn.classList.add('btn-outline-primary');
+        });
+        
+        // Highlight current user's vote
+        if (currentVote) {
+            const votedBtn = document.querySelector(`[data-point="${currentVote.story_point}"]`);
+            if (votedBtn) {
+                votedBtn.classList.remove('btn-outline-primary');
+                votedBtn.classList.add('btn-primary');
+            }
+        }
+    }
+    
+    async function vote(estimationId, storyPoint) {
+        try {
+            const token = getCookie('token');
+            
+            if (currentVote && currentVote.story_point === storyPoint) {
+                // Unvote if clicking the same point
+                const response = await fetch(`/api/estimations/${estimationId}/unvote`, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': 'Bearer ' + token
+                    }
+                });
+                
+                if (response.ok) {
+                    currentVote = null;
+                    updateVoteButtons([]);
+                    loadUsers(); // Refresh user list
+                }
+            } else {
+                // Vote
+                const response = await fetch(`/api/estimations/${estimationId}/vote`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + token
+                    },
+                    body: JSON.stringify({ story_point: storyPoint })
+                });
+                
+                if (response.ok) {
+                    loadVotes(estimationId);
+                    loadUsers(); // Refresh user list
+                } else {
+                    const error = await response.json();
+                    showAlert('error', error.error || '投票失敗');
+                }
+            }
+        } catch (error) {
+            console.error('Error voting:', error);
+            showAlert('error', '網路錯誤，請稍後再試');
+        }
+    }
+    
+    async function loadUsers() {
+        try {
+            const token = getCookie('token');
+            const response = await fetch('/api/users', {
+                headers: {
+                    'Authorization': 'Bearer ' + token
+                }
+            });
+            
+            if (response.ok) {
+                const users = await response.json();
+                displayUsers(users);
+            }
+        } catch (error) {
+            console.error('Error loading users:', error);
+        }
+    }
+    
+    async function displayUsers(users) {
+        try {
+            const token = getCookie('token');
+            const response = await fetch(`/api/estimations/${window.location.pathname.split('/').pop()}/votes`, {
+                headers: {
+                    'Authorization': 'Bearer ' + token
+                }
+            });
+            
+            let votes = [];
+            if (response.ok) {
+                const estimationWithVotes = await response.json();
+                votes = estimationWithVotes.votes || [];
+            }
+            
+            const container = document.getElementById('users-list');
+            const html = users.map(user => {
+                const userVote = votes.find(v => v.user_id === user.id);
+                let statusClass = 'status-offline';
+                let statusIcon = 'fas fa-circle';
+                
+                if (userVote) {
+                    statusClass = 'status-voted';
+                    statusIcon = 'fas fa-check';
+                } else if (user.is_online) {
+                    statusClass = 'status-online';
+                    statusIcon = 'fas fa-circle';
+                }
+                
+                return `
+                    <div class="d-flex align-items-center mb-2">
+                        <i class="${statusIcon} ${statusClass}"></i>
+                        <span class="ms-2">${user.username}</span>
+                        <small class="text-muted ms-auto">${user.job_title}</small>
+                    </div>
+                `;
+            }).join('');
+            
+            container.innerHTML = html;
+        } catch (error) {
+            console.error('Error displaying users:', error);
+        }
+    }
+    
+    async function finishEstimation(estimationId) {
+        if (!confirm('確定要結算這個估算嗎？結算後將無法再投票。')) {
+            return;
+        }
+        
+        try {
+            const token = getCookie('token');
+            const response = await fetch(`/api/estimations/${estimationId}/finish`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': 'Bearer ' + token
+                }
+            });
+            
+            if (response.ok) {
+                showAlert('success', '估算已結算！');
+                document.getElementById('finishEstimationBtn').style.display = 'none';
+                document.getElementById('estimation-results').style.display = 'block';
+                loadEstimationResults();
+            } else {
+                const error = await response.json();
+                showAlert('error', error.error || '結算失敗');
+            }
+        } catch (error) {
+            console.error('Error finishing estimation:', error);
+            showAlert('error', '網路錯誤，請稍後再試');
+        }
+    }
+    
+    async function loadEstimationResults() {
+        try {
+            const estimationId = window.location.pathname.split('/').pop();
+            const token = getCookie('token');
+            const response = await fetch(`/api/estimations/${estimationId}/results`, {
+                headers: {
+                    'Authorization': 'Bearer ' + token
+                }
+            });
+            
+            if (response.ok) {
+                const results = await response.json();
+                displayResults(results);
+            }
+        } catch (error) {
+            console.error('Error loading results:', error);
+        }
+    }
+    
+    function displayResults(results) {
+        const container = document.getElementById('results-chart');
+        const html = Object.entries(results).map(([point, count]) => `
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span>Story Point ${point}</span>
+                <div class="d-flex align-items-center">
+                    <div class="progress me-2" style="width: 100px; height: 20px;">
+                        <div class="progress-bar" style="width: ${(count / Math.max(...Object.values(results))) * 100}%"></div>
+                    </div>
+                    <span class="badge bg-primary">${count}</span>
+                </div>
+            </div>
+        `).join('');
+        
+        container.innerHTML = html;
+    }
+    
+    function getCurrentUserId() {
+        // Get user ID from the current user info
+        const userInfo = window.currentUser;
+        return userInfo ? userInfo.id : null;
+    }
+    
+    function showAlert(type, message) {
+        const alertClass = type === 'error' ? 'alert-danger' : 'alert-success';
+        const alertHtml = `
+            <div class="alert ${alertClass} alert-dismissible fade show" role="alert">
+                ${message}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        `;
+        
+        const mainContent = document.querySelector('.main-content');
+        const existingAlert = mainContent.querySelector('.alert');
+        if (existingAlert) {
+            existingAlert.remove();
+        }
+        
+        mainContent.insertAdjacentHTML('afterbegin', alertHtml);
+        
+        setTimeout(() => {
+            const alert = mainContent.querySelector('.alert');
+            if (alert) {
+                bootstrap.Alert.getOrCreateInstance(alert).close();
+            }
+        }, 5000);
+    }
+</script>
+{% endblock %}
